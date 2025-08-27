@@ -75,59 +75,92 @@ def embedding(
         file_chunks: List[EmbeddingChunkSchema] = []
         
         try:
+            logger.info(f"JSON 파일 읽기 시작: {json_file}")
             with open(json_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+                # 큰 정수값을 문자열로 처리하는 커스텀 디코더
+                try:
+                    data = json.load(f, parse_int=str)
+                    logger.info(f"JSON 파일 읽기 완료: {json_file}")
+                except json.JSONDecodeError as json_err:
+                    logger.error(f"JSON 파싱 오류 발생: {json_file}, 오류: {str(json_err)}")
+                    logger.error(f"오류 위치: 라인 {json_err.lineno}, 컬럼 {json_err.colno}")
+                    # 오류 위치 주변 텍스트 읽기
+                    f.seek(0)
+                    lines = f.readlines()
+                    if json_err.lineno <= len(lines):
+                        error_line = lines[json_err.lineno - 1]
+                        logger.error(f"오류 라인 내용: {error_line.strip()}")
+                        if json_err.lineno > 1:
+                            logger.error(f"이전 라인: {lines[json_err.lineno - 2].strip()}")
+                        if json_err.lineno < len(lines):
+                            logger.error(f"다음 라인: {lines[json_err.lineno].strip()}")
+                    raise HTTPException(status_code=400, detail=f"JSON 파싱 오류: {str(json_err)}")
+                except Exception as parse_err:
+                    logger.error(f"JSON 파싱 중 예상치 못한 오류: {json_file}, 오류: {str(parse_err)}")
+                    logger.error(f"오류 타입: {type(parse_err).__name__}")
+                    raise HTTPException(status_code=500, detail=f"JSON 파싱 중 오류: {str(parse_err)}")
             
             # {"chunks": [...]} 형태인지 확인하고 처리
             if isinstance(data, dict) and "chunks" in data:
                 file_chunks_data = data["chunks"]
+                logger.info(f"chunks 키를 찾았습니다. 청크 개수: {len(file_chunks_data)}")
             elif isinstance(data, list):
                 file_chunks_data = data
+                logger.info(f"데이터가 리스트 형태입니다. 청크 개수: {len(file_chunks_data)}")
             else:
-                logger.warning(f"파일 {json_file}의 형태가 올바르지 않습니다. 건너뜁니다.")
+                logger.warning(f"파일 {json_file}의 형태가 올바르지 않습니다. 데이터 타입: {type(data)}")
                 continue
             
             logger.info(f"파일 {json_file}에서 {len(file_chunks_data)}개 청크 처리")
             
-            for chunk_data in file_chunks_data:
-                # 지정된 필드에서 임베딩할 텍스트 내용 가져오기
-                content = None
-                
-                # content_field가 metadata 안에 있는지 확인
-                if "." in content_field:
-                    # metadata.field_name 형태 처리
-                    keys = content_field.split(".")
-                    current = chunk_data
-                    for key in keys:
-                        if isinstance(current, dict) and key in current:
-                            current = current[key]
-                        else:
-                            current = None
-                            break
-                    content = current if current is not None else None
-                else:
-                    # 단순 필드명 또는 metadata 내부 확인
-                    if content_field in chunk_data:
-                        content = chunk_data[content_field]
-                    elif "metadata" in chunk_data and isinstance(chunk_data["metadata"], dict) and content_field in chunk_data["metadata"]:
-                        content = chunk_data["metadata"][content_field]
-                
-                if content is None:
-                    raise HTTPException(status_code=400, detail=f"청크 파일에 '{content_field}' 필드가 없습니다.")
-                
-                # content가 문자열이 아닌 경우 문자열로 변환
-                if not isinstance(content, str):
-                    content = str(content)
-                
-                file_chunks.append(
-                    EmbeddingChunkSchema(
-                        chunk_id=chunk_data.get("chunk_id") or str(chunk_data.get("id", "unknown")),
-                        id=str(chunk_data.get("id", "unknown")),
-                        content=content,
-                        metadata=chunk_data.get("metadata", {}),
-                        row_index=chunk_data.get("row_index"),
+            for i, chunk_data in enumerate(file_chunks_data):
+                try:
+                    # 지정된 필드에서 임베딩할 텍스트 내용 가져오기
+                    content = None
+                    
+                    # content_field가 metadata 안에 있는지 확인
+                    if "." in content_field:
+                        # metadata.field_name 형태 처리
+                        keys = content_field.split(".")
+                        current = chunk_data
+                        for key in keys:
+                            if isinstance(current, dict) and key in current:
+                                current = current[key]
+                            else:
+                                current = None
+                                break
+                        content = current if current is not None else None
+                    else:
+                        # 단순 필드명 또는 metadata 내부 확인
+                        if content_field in chunk_data:
+                            content = chunk_data[content_field]
+                        elif "metadata" in chunk_data and isinstance(chunk_data["metadata"], dict) and content_field in chunk_data["metadata"]:
+                            content = chunk_data["metadata"][content_field]
+                    
+                    if content is None:
+                        logger.error(f"청크 {i}에서 '{content_field}' 필드를 찾을 수 없습니다.")
+                        logger.error(f"청크 데이터 키들: {list(chunk_data.keys())}")
+                        if "metadata" in chunk_data:
+                            logger.error(f"metadata 키들: {list(chunk_data['metadata'].keys())}")
+                        raise HTTPException(status_code=400, detail=f"청크 파일에 '{content_field}' 필드가 없습니다.")
+                    
+                    # content가 문자열이 아닌 경우 문자열로 변환
+                    if not isinstance(content, str):
+                        content = str(content)
+                    
+                    file_chunks.append(
+                        EmbeddingChunkSchema(
+                            chunk_id=chunk_data.get("chunk_id") or str(chunk_data.get("id", "unknown")),
+                            id=str(chunk_data.get("id", "unknown")),
+                            content=content,
+                            metadata=chunk_data.get("metadata", {}),
+                            row_index=chunk_data.get("row_index"),
+                        )
                     )
-                )
+                except Exception as chunk_err:
+                    logger.error(f"청크 {i} 처리 중 오류: {str(chunk_err)}")
+                    logger.error(f"청크 데이터: {chunk_data}")
+                    raise HTTPException(status_code=500, detail=f"청크 처리 오류: {str(chunk_err)}")
             
             # 파일별 임베딩 생성 및 저장
             if file_chunks:
@@ -181,57 +214,96 @@ def embedding(
                 logger.info(f"파일 {json_file}의 임베딩을 {embedding_file_id}.npy로 저장했습니다")
             
         except json.JSONDecodeError as e:
+            logger.error(f"JSON 디코딩 오류: {json_file}, 오류: {str(e)}")
             raise HTTPException(status_code=400, detail=f"JSON 파싱 오류: {str(e)}")
         except Exception as e:
+            logger.error(f"파일 처리 중 예상치 못한 오류: {json_file}, 오류: {str(e)}")
+            logger.error(f"오류 타입: {type(e).__name__}")
+            import traceback
+            logger.error(f"스택 트레이스: {traceback.format_exc()}")
             raise HTTPException(status_code=500, detail=f"파일 읽기 오류: {str(e)}")
     
     # 전체 청크 수집 (응답용)
     all_chunks = []
     for json_file in json_files:
         try:
+            logger.info(f"JSON 파일 읽기 시작 (응답용): {json_file}")
             with open(json_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+                # 큰 정수값을 문자열로 처리하는 커스텀 디코더
+                try:
+                    data = json.load(f, parse_int=str)
+                    logger.info(f"JSON 파일 읽기 완료 (응답용): {json_file}")
+                except json.JSONDecodeError as json_err:
+                    logger.error(f"응답용 JSON 파싱 오류 발생: {json_file}, 오류: {str(json_err)}")
+                    logger.error(f"오류 위치: 라인 {json_err.lineno}, 컬럼 {json_err.colno}")
+                    # 오류 위치 주변 텍스트 읽기
+                    f.seek(0)
+                    lines = f.readlines()
+                    if json_err.lineno <= len(lines):
+                        error_line = lines[json_err.lineno - 1]
+                        logger.error(f"오류 라인 내용: {error_line.strip()}")
+                        if json_err.lineno > 1:
+                            logger.error(f"이전 라인: {lines[json_err.lineno - 2].strip()}")
+                        if json_err.lineno < len(lines):
+                            logger.error(f"다음 라인: {lines[json_err.lineno].strip()}")
+                    continue  # 응답용이므로 오류가 있어도 계속 진행
+                except Exception as parse_err:
+                    logger.error(f"응답용 JSON 파싱 중 예상치 못한 오류: {json_file}, 오류: {str(parse_err)}")
+                    logger.error(f"오류 타입: {type(parse_err).__name__}")
+                    continue  # 응답용이므로 오류가 있어도 계속 진행
             
             if isinstance(data, dict) and "chunks" in data:
                 file_chunks_data = data["chunks"]
+                logger.info(f"응답용 chunks 키를 찾았습니다. 청크 개수: {len(file_chunks_data)}")
             elif isinstance(data, list):
                 file_chunks_data = data
+                logger.info(f"응답용 데이터가 리스트 형태입니다. 청크 개수: {len(file_chunks_data)}")
             else:
+                logger.warning(f"응답용 파일 {json_file}의 형태가 올바르지 않습니다. 데이터 타입: {type(data)}")
                 continue
             
-            for chunk_data in file_chunks_data:
-                content = None
-                if "." in content_field:
-                    keys = content_field.split(".")
-                    current = chunk_data
-                    for key in keys:
-                        if isinstance(current, dict) and key in current:
-                            current = current[key]
-                        else:
-                            current = None
-                            break
-                    content = current if current is not None else None
-                else:
-                    if content_field in chunk_data:
-                        content = chunk_data[content_field]
-                    elif "metadata" in chunk_data and isinstance(chunk_data["metadata"], dict) and content_field in chunk_data["metadata"]:
-                        content = chunk_data["metadata"][content_field]
-                
-                if content is not None:
-                    if not isinstance(content, str):
-                        content = str(content)
+            for i, chunk_data in enumerate(file_chunks_data):
+                try:
+                    content = None
+                    if "." in content_field:
+                        keys = content_field.split(".")
+                        current = chunk_data
+                        for key in keys:
+                            if isinstance(current, dict) and key in current:
+                                current = current[key]
+                            else:
+                                current = None
+                                break
+                        content = current if current is not None else None
+                    else:
+                        if content_field in chunk_data:
+                            content = chunk_data[content_field]
+                        elif "metadata" in chunk_data and isinstance(chunk_data["metadata"], dict) and content_field in chunk_data["metadata"]:
+                            content = chunk_data["metadata"][content_field]
                     
-                    all_chunks.append(
-                        EmbeddingChunkSchema(
-                            chunk_id=chunk_data.get("chunk_id") or str(chunk_data.get("id", "unknown")),
-                            id=str(chunk_data.get("id", "unknown")),
-                            content=content,
-                            metadata=chunk_data.get("metadata", {}),
-                            row_index=chunk_data.get("row_index"),
+                    if content is not None:
+                        if not isinstance(content, str):
+                            content = str(content)
+                        
+                        all_chunks.append(
+                            EmbeddingChunkSchema(
+                                chunk_id=chunk_data.get("chunk_id") or str(chunk_data.get("id", "unknown")),
+                                id=str(chunk_data.get("id", "unknown")),
+                                content=content,
+                                metadata=chunk_data.get("metadata", {}),
+                                row_index=chunk_data.get("row_index"),
+                            )
                         )
-                    )
-        except:
-            continue
+                except Exception as chunk_err:
+                    logger.error(f"응답용 청크 {i} 처리 중 오류: {str(chunk_err)}")
+                    logger.error(f"응답용 청크 데이터: {chunk_data}")
+                    continue  # 응답용이므로 오류가 있어도 계속 진행
+        except Exception as e:
+            logger.error(f"응답용 파일 처리 중 예상치 못한 오류: {json_file}, 오류: {str(e)}")
+            logger.error(f"오류 타입: {type(e).__name__}")
+            import traceback
+            logger.error(f"응답용 스택 트레이스: {traceback.format_exc()}")
+            continue  # 응답용이므로 오류가 있어도 계속 진행
     
     logger.info(f"폴더에서 총 {len(all_chunks)}개의 청크를 읽었습니다: {chunks_folder_path}")
     logger.info(f"생성된 임베딩 파일: {[f['embedding_file'] for f in all_embedding_files]}")

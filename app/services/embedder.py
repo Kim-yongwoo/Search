@@ -93,15 +93,58 @@ class OnnxEmbeddingBackend():
         outputs_all: List[np.ndarray] = []
         for start in range(0, len(texts), batch_size):
             batch = texts[start : start + batch_size]
-            inputs = self._tokenizer(
-                batch,
-                padding=True,
-                truncation=True,
-                max_length=getattr(self._tokenizer, "model_max_length", 512),
-                return_tensors="np",
-                add_special_tokens=True,
-                return_token_type_ids=False,  # token_type_ids 제외
-            )
+            
+            # 안전한 max_length 설정 (토크나이저 오버플로우 방지)
+            safe_max_length = 256  # 고정된 안전한 값
+            
+            # 텍스트 길이 체크 및 경고
+            for i, text in enumerate(batch):
+                if len(text) > 5000:  # 5KB 이상인 텍스트 경고
+                    import logging
+                    logger = logging.getLogger(__name__)
+                    logger.warning(f"텍스트가 너무 깁니다 (길이: {len(text)}). 잘라서 처리합니다.")
+                    batch[i] = text[:5000]  # 5KB로 제한
+            
+            try:
+                inputs = self._tokenizer(
+                    batch,
+                    padding=True,
+                    truncation=True,
+                    max_length=safe_max_length,
+                    return_tensors="np",
+                    add_special_tokens=True,
+                    return_token_type_ids=False,  # token_type_ids 제외
+                )
+            except OverflowError as e:
+                # 오버플로우 발생 시 더 작은 max_length로 재시도
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"토크나이저 오버플로우 발생, max_length를 128로 줄여서 재시도: {e}")
+                inputs = self._tokenizer(
+                    batch,
+                    padding=True,
+                    truncation=True,
+                    max_length=128,  # 더 작은 값으로 재시도
+                    return_tensors="np",
+                    add_special_tokens=True,
+                    return_token_type_ids=False,
+                )
+            except Exception as e:
+                # 기타 오류 발생 시 더 작은 배치로 재시도
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"토크나이저 오류 발생, 배치 크기를 줄여서 재시도: {e}")
+                if len(batch) > 1:
+                    # 배치를 반으로 나누어 재시도
+                    mid = len(batch) // 2
+                    first_half = self.embed(batch[:mid])
+                    second_half = self.embed(batch[mid:])
+                    return np.vstack([first_half, second_half])
+                else:
+                    # 단일 텍스트도 실패하면 빈 벡터 반환
+                    logger.error(f"단일 텍스트 토크나이징 실패: {e}")
+                    return np.zeros((1, int(getattr(self._session, "hidden_size", 0)) or 384), dtype=np.float32)
+            
             ort_inputs: Dict[str, Any] = {k: v for k, v in inputs.items() if k in {"input_ids", "attention_mask", "token_type_ids"}}
             if "token_type_ids" in ort_inputs and ort_inputs["token_type_ids"] is None:
                 ort_inputs.pop("token_type_ids")
@@ -132,7 +175,7 @@ class Embedder:
     def __init__(self, model_name: Optional[str] = None, require: bool = False) -> None:
         # 항상 ONNX만 사용한다고 가정
         self.model_name = model_name or settings.embedding_model
-        self.target_dim = int(getattr(settings, "embedding_output_dim", 384))
+        self.target_dim = int(getattr(settings, "embedding_output_dim", 768))
         self.reduce = (getattr(settings, "embedding_reduce", "truncate") or "truncate").lower()
 
         onnx_path = getattr(settings, "onnx_model_path", None)

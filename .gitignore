@@ -191,6 +191,7 @@ cython_debug/
 
 # Embedding Service
 models/
+models.bak
 outputs/
 
 # Ruff stuff:
