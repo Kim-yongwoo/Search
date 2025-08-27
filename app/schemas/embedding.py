@@ -1,5 +1,5 @@
 """임베딩 관련 스키마"""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -9,7 +9,7 @@ class EmbeddingChunkSchema(BaseModel):
     id: str = Field(..., description="원본 문서 ID")
     content: str = Field(..., description="임베딩할 텍스트 내용")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="메타데이터")
-    row_index: Optional[int] = Field(default=None, description="NPY 파일에서의 행 인덱스")
+    row_index: Optional[Union[int, str]] = Field(default=None, description="NPY 파일에서의 행 인덱스")
 
 
 class BatchEmbeddingRequest(BaseModel):

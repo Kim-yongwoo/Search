@@ -40,6 +40,9 @@ def process_single_file(
     # 파일명에서 확장자 제거
     base_filename = os.path.splitext(os.path.basename(json_file))[0]
     
+    # 전체 청크 인덱스를 추적
+    global_chunk_index = 0
+    
     for row_idx, doc in enumerate(file_data):
         if not isinstance(doc, dict):
             logger.warning(f"문서 {row_idx}가 딕셔너리가 아닙니다. 건너뜁니다.")
@@ -74,6 +77,11 @@ def process_single_file(
                 max_chars=max_chars,
                 overlap_chars=overlap_chars,
             )
+            
+            # 청킹된 각 청크의 row_index를 순차적으로 수정
+            for chunk in chunks:
+                chunk["row_index"] = global_chunk_index
+                global_chunk_index += 1
                 
         except ImportError as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -146,7 +154,8 @@ def chunk_from_file(
         for json_file in json_files:
             logger.info(f"파일 처리 중: {json_file}")
             with open(json_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+                # 큰 정수값을 문자열로 처리하는 커스텀 디코더
+                data = json.load(f, parse_int=str)
             
             # {"datas": [...]} 형태인지 확인하고 처리
             if isinstance(data, dict) and "datas" in data:
@@ -201,7 +210,8 @@ def chunk_from_file(
             chunk_file_path = os.path.join(settings.output_dir, f"{base_filename}_chunks.json")
             if os.path.exists(chunk_file_path):
                 with open(chunk_file_path, 'r', encoding='utf-8') as f:
-                    chunk_data = json.load(f)
+                    # 큰 정수값을 문자열로 처리하는 커스텀 디코더
+                    chunk_data = json.load(f, parse_int=str)
                     if isinstance(chunk_data, dict) and "chunks" in chunk_data:
                         sample_chunks = chunk_data["chunks"][:10]  # 처음 10개만 샘플로
         except Exception as e:

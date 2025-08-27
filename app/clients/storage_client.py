@@ -25,7 +25,7 @@ class StorageClient:
     def save_chunks_json(self, output_name: str, chunks: List[Dict[str, Any]], use_subdir: bool = True) -> str:
         path = self._output_dir(output_name, use_subdir) / f"chunks_{output_name}.json"
         with path.open("w", encoding="utf-8") as f:
-            json.dump({"chunks": chunks, "count": len(chunks)}, f, ensure_ascii=False)
+            json.dump({"chunks": chunks, "count": len(chunks)}, f, ensure_ascii=False, indent=2)
         logger.info("청크 JSON 저장: %s", path)
         return str(path)
 
@@ -41,7 +41,7 @@ class StorageClient:
         """Save only id + vector list for each chunk."""
         path = self._output_dir(output_name, use_subdir) / f"embeddings_{output_name}.json"
         with path.open("w", encoding="utf-8") as f:
-            json.dump({"chunks": vectors, "count": len(vectors)}, f, ensure_ascii=False)
+            json.dump({"chunks": vectors, "count": len(vectors)}, f, ensure_ascii=False, indent=2)
         logger.info("임베딩 JSON 저장: %s", path)
         return str(path)
 

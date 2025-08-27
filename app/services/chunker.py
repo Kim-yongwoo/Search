@@ -150,7 +150,7 @@ class AdvancedChunker:
                 "chunk_content": chunk_text,
                 "chunk_id": f"{doc_id}-{i}",
                 "metadata": chunk_metadata,
-                "row_index": row_index,
+                "row_index": row_index, 
                 "chunk_index": i,
                 "chunk_count": len(range(0, len(sents), step)),
                 "chunk_method": "sentence",

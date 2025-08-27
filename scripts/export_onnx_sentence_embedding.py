@@ -56,7 +56,7 @@ def export(model_id: str, output_dir: Path, pooling: str, opset: int, max_length
 
     wrapper = SentenceEmbeddingWrapper(base, pooling=pooling).eval()
 
-    dummy = tokenizer(["hello"], padding=True, truncation=True, max_length=min(max_length, 512), return_tensors="pt")
+    dummy = tokenizer(["hello"], padding=True, truncation=True, max_length=min(max_length, 256), return_tensors="pt")
     input_names = ["input_ids", "attention_mask"]
     output_names = ["sentence_embedding"]
     dynamic_axes = {
